@@ -637,7 +637,6 @@ class FloatingLyricsOverlay(
         } catch (e: Exception) {
             Log.w(TAG, "updateViewLayout failed", e)
         }
-        updatePanelLayout()
     }
 
     private fun savePosition() {

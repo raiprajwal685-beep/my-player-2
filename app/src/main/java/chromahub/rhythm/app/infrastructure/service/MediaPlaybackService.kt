@@ -436,6 +436,26 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private val speedCommand: CommandButton
         get() = buildSpeedCommand(liveSpeed())
 
+    private val playbackModeCommand: CommandButton
+        get() {
+            val icon = when {
+                liveShuffleEnabled() -> CommandButton.ICON_SHUFFLE_ON
+                liveRepeatMode() == Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+                liveRepeatMode() == Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+                else -> CommandButton.ICON_REPEAT_OFF
+            }
+            val label = when {
+                liveShuffleEnabled() -> "Shuffle"
+                liveRepeatMode() == Player.REPEAT_MODE_ONE -> "Repeat one"
+                liveRepeatMode() == Player.REPEAT_MODE_ALL -> "Repeat all"
+                else -> "No repeat"
+            }
+            return CommandButton.Builder(icon)
+                .setDisplayName(label)
+                .setSessionCommand(SessionCommand(CYCLE_PLAYBACK_MODE, Bundle.EMPTY))
+                .build()
+        }
+
     private fun setWordLines(json: String?) {
         val lines = if (!json.isNullOrBlank()) {
             try {
@@ -484,10 +504,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 accessibilityMode = mode == 2,
                 onTap = { openAppFromOverlay() },
                 onClose = { appSettings.setFloatingLyricsEnabled(false) },
-                onSpeedAdjust = { adjustSpeedForCurrentSong(it) },
-                onSpeedReset = { resetSpeedForCurrentSong() },
-                onPitchAdjust = { adjustPitchForCurrentSong(it) },
-                onPitchReset = { resetPitchForCurrentSong() }
+                // Floating lyrics keeps only its close and resize controls.
             )
             overlayLastSpeed = -1f
             overlayLastPitch = -1f
@@ -528,18 +545,6 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (header != overlayLastHeader) {
             overlayLastHeader = header
             overlay.setHeader(header)
-        }
-
-        // Current playback speed on the pill
-        val speedNow = player.playbackParameters.speed
-        if (speedNow != overlayLastSpeed) {
-            overlayLastSpeed = speedNow
-            overlay.setSpeed(speedNow)
-        }
-        val pitchNow = player.playbackParameters.pitch
-        if (pitchNow != overlayLastPitch) {
-            overlayLastPitch = pitchNow
-            overlay.setPitch(pitchNow)
         }
 
         // No app screen to load lyrics for us (e.g. after swiping the app away): load them here.
@@ -988,6 +993,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val FAVORITE_ON = "favorite_on"
         const val FAVORITE_OFF = "favorite_off"
         const val CYCLE_SPEED = "cycle_speed"
+        const val CYCLE_PLAYBACK_MODE = "cycle_playback_mode"
 
         private const val METADATA_EXTRA_ORIGINAL_TITLE = "chromahub.rhythm.app.extra.original_title"
         private const val METADATA_EXTRA_ORIGINAL_ARTIST = "chromahub.rhythm.app.extra.original_artist"
@@ -2123,7 +2129,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             val currentShuffleCommand = shuffleCommand
             val currentRepeatCommand = repeatCommand
             
-            mediaSession?.setCustomLayout(ImmutableList.of(speedCommand))
+            mediaSession?.setCustomLayout(ImmutableList.of(playbackModeCommand))
             
             // Update state tracking after successful update
             lastShuffleState = liveShuffleEnabled()
@@ -2153,8 +2159,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 // Check if anything actually changed
                 if (currentShuffleState == lastShuffleState &&
                     currentRepeatMode == lastRepeatMode &&
-                    currentFavoriteState == lastFavoriteState &&
-                    liveSpeed() == lastSpeedShown) {
+                    currentFavoriteState == lastFavoriteState) {
                     Log.d(TAG, "Custom layout state unchanged, skipping update")
                     return
                 }
@@ -2170,7 +2175,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
                 val currentRepeatCommand = repeatCommand
                 
                 // Create the layout
-                session.setCustomLayout(ImmutableList.of(speedCommand))
+                session.setCustomLayout(ImmutableList.of(playbackModeCommand))
                 
                 Log.d(TAG, "Smart updated custom layout - Favorite: $currentFavoriteState, " +
                           "Shuffle: $currentShuffleState, Repeat: $currentRepeatMode")
@@ -2979,6 +2984,7 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
             availableCommands.add(SessionCommand("UPDATE_ACTIVE_LYRIC", Bundle.EMPTY))
             availableCommands.add(SessionCommand(CYCLE_SPEED, Bundle.EMPTY))
+            availableCommands.add(SessionCommand(CYCLE_PLAYBACK_MODE, Bundle.EMPTY))
             availableCommands.add(SessionCommand("UPDATE_LYRICS_DATA", Bundle.EMPTY))
             return MediaSession.ConnectionResult.accept(
                 availableCommands.build(),
@@ -3055,6 +3061,27 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
                     CYCLE_SPEED -> {
                         cycleSpeedForCurrentSong()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
+                    CYCLE_PLAYBACK_MODE -> {
+                        when {
+                            serviceController.shuffleModeEnabled -> {
+                                serviceController.shuffleModeEnabled = false
+                                serviceController.repeatMode = Player.REPEAT_MODE_OFF
+                            }
+                            serviceController.repeatMode == Player.REPEAT_MODE_OFF ->
+                                serviceController.repeatMode = Player.REPEAT_MODE_ONE
+                            serviceController.repeatMode == Player.REPEAT_MODE_ONE ->
+                                serviceController.repeatMode = Player.REPEAT_MODE_ALL
+                            else -> {
+                                serviceController.repeatMode = Player.REPEAT_MODE_OFF
+                                serviceController.shuffleModeEnabled = true
+                            }
+                        }
+                        serviceScope.launch {
+                            kotlinx.coroutines.delay(50)
+                            updateCustomLayoutSmart()
+                        }
                         SessionResult(SessionResult.RESULT_SUCCESS)
                     }
                     SHUFFLE_MODE_ON -> {

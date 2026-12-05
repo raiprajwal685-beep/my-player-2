@@ -79,6 +79,21 @@ fun VisualizerSettingsScreen(onBackClick: () -> Unit) {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { VisualizerHub.refresh() }
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Some providers do not support persistable grants; the URI is still usable this session.
+            }
+            VisualizerSettings.updateWorking { it.copy(backgroundImageUri = uri.toString()) }
+        }
+    }
 
     var nameDialog by remember { mutableStateOf<String?>(null) } // "save" or "rename"
     var confirmDelete by remember { mutableStateOf(false) }
@@ -115,6 +130,7 @@ fun VisualizerSettingsScreen(onBackClick: () -> Unit) {
                             }
                         }
                         SwitchRow("Show in the player", null, state.showInPlayer) { VisualizerSettings.setShowInPlayer(it) }
+                        SwitchRow("Show on the home screen", null, state.showInHome) { VisualizerSettings.setShowInHome(it) }
                         SwitchRow("Show in floating lyrics", null, state.showInOverlay) { VisualizerSettings.setShowInOverlay(it) }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -152,6 +168,60 @@ fun VisualizerSettingsScreen(onBackClick: () -> Unit) {
                                 }) { Text("App settings") }
                             }
                         }
+                    }
+                }
+            }
+
+            // ---- bass-reactive image reveal ----
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SectionTitle("Bass-reactive image")
+                        Text(
+                            "Reveal your chosen picture in strips as the bass gets stronger.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { imagePickerLauncher.launch(arrayOf("image/*")) }) {
+                                Text(if (cfg.backgroundImageUri == null) "Choose image" else "Change image")
+                            }
+                            if (cfg.backgroundImageUri != null) {
+                                TextButton(onClick = { edit { it.copy(backgroundImageUri = null) } }) {
+                                    Text("Remove")
+                                }
+                            }
+                        }
+                        SwitchRow(
+                            "Vertical reveal strips",
+                            "Off = horizontal strips",
+                            cfg.imageRevealVertical
+                        ) { edit { it.copy(imageRevealVertical = it) } }
+                        Text("Bass sensitivity: ${"%.2f".format(cfg.bassRevealSensitivity)}x")
+                        Slider(
+                            value = cfg.bassRevealSensitivity,
+                            onValueChange = { v -> edit { it.copy(bassRevealSensitivity = v) } },
+                            valueRange = 0.25f..3f
+                        )
+                        Text("Image opacity: ${(cfg.imageOpacity * 100).roundToInt()}%")
+                        Slider(
+                            value = cfg.imageOpacity,
+                            onValueChange = { v -> edit { it.copy(imageOpacity = v) } },
+                            valueRange = 0.05f..1f
+                        )
+                        Text("Strip count: ${cfg.imageRevealStrips}")
+                        Slider(
+                            value = cfg.imageRevealStrips.toFloat(),
+                            onValueChange = { v -> edit { it.copy(imageRevealStrips = v.roundToInt()) } },
+                            valueRange = 4f..64f,
+                            steps = 59
+                        )
                     }
                 }
             }

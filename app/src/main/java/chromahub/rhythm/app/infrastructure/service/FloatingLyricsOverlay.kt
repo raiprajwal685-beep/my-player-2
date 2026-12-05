@@ -239,8 +239,6 @@ class FloatingLyricsOverlay(
         gripParams.setMargins(0, 0, dp(3), dp(3))
         container.addView(grip, gripParams)
 
-        val panel = buildPanel()
-
         // Drag the whole window. A tap opens the app, but only if the controls were already showing:
         // the first tap just reveals them (so you can reach the speed pill).
         var downRawX = 0f
@@ -341,7 +339,6 @@ class FloatingLyricsOverlay(
         closeView = close
         gripView = grip
         visualizerView = viz
-        panelView = panel
         headerView = header
         prevView = prev
         currentView = cur
@@ -365,10 +362,6 @@ class FloatingLyricsOverlay(
         closeView = null
         gripView = null
         visualizerView = null
-        removePanel()
-        panelView = null
-        speedLabelView = null
-        pitchLabelView = null
         headerView = null
         prevView = null
         currentView = null
@@ -537,9 +530,7 @@ class FloatingLyricsOverlay(
         closeView?.alpha = 1f
         gripView?.animate()?.cancel()
         gripView?.alpha = 1f
-        panelView?.animate()?.cancel()
-        showPanel()
-    }
+     }
 
     private fun windowTypeForMode(): Int =
         if (accessibilityMode) {

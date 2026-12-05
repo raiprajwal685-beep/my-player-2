@@ -202,7 +202,7 @@ fun VisualizerSettingsScreen(onBackClick: () -> Unit) {
                             "Vertical reveal strips",
                             "Off = horizontal strips",
                             cfg.imageRevealVertical
-                        ) { edit { it.copy(imageRevealVertical = it) } }
+                        ) { enabled -> edit { it.copy(imageRevealVertical = enabled) } }
                         Text("Bass sensitivity: ${"%.2f".format(cfg.bassRevealSensitivity)}x")
                         Slider(
                             value = cfg.bassRevealSensitivity,

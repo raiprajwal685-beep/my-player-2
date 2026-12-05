@@ -55,7 +55,15 @@ fun VisualizerSurface(
 ) {
     AndroidView(
         modifier = modifier,
-        factory = { ctx -> VisualizerView(ctx) },
+        factory = { ctx ->
+            VisualizerView(ctx).apply {
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isLongClickable = false
+                setOnTouchListener { _, _ -> false }
+            }
+        },
         update = { view ->
             view.demoMode = demoMode
             view.config = config

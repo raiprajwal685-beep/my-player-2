@@ -1,6 +1,9 @@
 package chromahub.rhythm.app.features.visualizer.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -24,6 +27,8 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /**
  * Draws the visualizer into its own bounds. It only draws: audio comes from [VisualizerHub] (or from
@@ -39,6 +44,7 @@ class VisualizerView @JvmOverloads constructor(
             val old = field
             field = value
             if (old.barCount != value.barCount || old.style != value.style) resizeBuffers()
+            if (old.backgroundImageUri != value.backgroundImageUri) loadBackgroundImage(value.backgroundImageUri)
             shaderDirty = true
             invalidate()
         }
@@ -60,6 +66,9 @@ class VisualizerView @JvmOverloads constructor(
     private var lastDrawNanos = 0L
     private var shaderDirty = true
     private var attached = false
+    private var backgroundBitmap: Bitmap? = null
+    private var bassTarget = 0f
+    private var bassDisplay = 0f
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -68,11 +77,26 @@ class VisualizerView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val imageDestination = RectF()
     private val rect = RectF()
     private val path = Path()
 
     init {
         resizeBuffers()
+    }
+
+    private fun loadBackgroundImage(uri: String?) {
+        backgroundBitmap = if (uri.isNullOrBlank()) {
+            null
+        } else {
+            try {
+                context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        invalidate()
     }
 
     // ---- lifecycle ----
@@ -149,6 +173,7 @@ class VisualizerView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w > 0f && h > 0f) {
             drawBackground(canvas, w, h)
+            drawBassImage(canvas, w, h)
             if (shaderDirty) rebuildShader(w, h)
             when (config.style) {
                 VisualizerStyle.BARS -> drawBars(canvas, w, h, false)
@@ -172,6 +197,11 @@ class VisualizerView @JvmOverloads constructor(
             if (frameDirty) {
                 frameDirty = false
                 mapper.map(frame, targets.size, config.sensitivity, targets)
+                val mags = frame.magnitudes
+                var bassPeak = 0f
+                for (i in 1 until min(13, mags.size)) bassPeak = max(bassPeak, mags[i])
+                val bassDb = 20f * log10(bassPeak + 1e-6f)
+                bassTarget = (((bassDb + 52f) / 38f) * config.bassRevealSensitivity).coerceIn(0f, 1f)
                 // downsample the time-domain waveform for the waveform style
                 val src = frame.waveform
                 val step = max(1, src.size / waveTargets.size)
@@ -192,6 +222,7 @@ class VisualizerView @JvmOverloads constructor(
                     (0.6f + 0.4f * sin(t * 0.8f + i * 0.13f)) * (1f - 0.45f * p) * (0.7f + 0.3f * bass)
                 targets[i] = (v * config.sensitivity).coerceIn(0.03f, 1f)
             }
+            bassTarget = (0.35f + 0.35f * sin(t * 3.1f)).coerceIn(0f, 1f)
             for (i in waveTargets.indices) {
                 val x = i.toFloat() / waveTargets.size
                 waveTargets[i] = (0.55f * sin(x * 2f * PI.toFloat() * 3f + t * 4f) +
@@ -199,6 +230,7 @@ class VisualizerView @JvmOverloads constructor(
             }
         } else {
             // no signal: let everything fall back to the baseline
+            bassTarget = 0f
             java.util.Arrays.fill(targets, 0f)
             java.util.Arrays.fill(waveTargets, 0f)
         }
@@ -216,6 +248,9 @@ class VisualizerView @JvmOverloads constructor(
             display[i] += d * (if (d > 0f) attack else release)
             if (abs(d) > 0.002f) moving = true
         }
+        val bassRate = 1f - exp(-(16f * speed) * dt)
+        bassDisplay += (bassTarget - bassDisplay) * bassRate
+        if (abs(bassTarget - bassDisplay) > 0.002f) moving = true
         val waveRate = 1f - exp(-(22f * speed) * (1f - smooth * 0.8f) * dt)
         for (i in waveDisplay.indices) {
             val d = waveTargets[i] - waveDisplay[i]
@@ -223,6 +258,32 @@ class VisualizerView @JvmOverloads constructor(
             if (abs(d) > 0.004f) moving = true
         }
         return moving
+    }
+
+    /**
+     * Reveals an optional image in discrete strips as low-frequency energy rises.
+     * The bitmap is decoded only when its URI changes; drawing clips reuse that bitmap.
+     */
+    private fun drawBassImage(canvas: Canvas, w: Float, h: Float) {
+        val bitmap = backgroundBitmap ?: return
+        val reveal = (bassDisplay * config.imageOpacity).coerceIn(0f, 1f)
+        if (reveal <= 0.005f) return
+        val count = config.imageRevealStrips.coerceIn(4, 64)
+        val visible = (count * reveal).roundToInt().coerceIn(1, count)
+        imagePaint.alpha = (config.imageOpacity * 255f).toInt().coerceIn(0, 255)
+        imageDestination.set(0f, 0f, w, h)
+        for (i in 0 until visible) {
+            val start = i.toFloat() / count
+            val end = (i + 1).toFloat() / count
+            val save = canvas.save()
+            if (config.imageRevealVertical) {
+                canvas.clipRect(0f, start * h, w, end * h)
+            } else {
+                canvas.clipRect(start * w, 0f, end * w, h)
+            }
+            canvas.drawBitmap(bitmap, null, imageDestination, imagePaint)
+            canvas.restoreToCount(save)
+        }
     }
 
     private fun drawBackground(canvas: Canvas, w: Float, h: Float) {

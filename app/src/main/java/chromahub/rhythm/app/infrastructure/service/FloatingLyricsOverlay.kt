@@ -87,8 +87,6 @@ class FloatingLyricsOverlay(
         controlsVisible = false
         closeView?.animate()?.alpha(0f)?.setDuration(350)?.start()
         gripView?.animate()?.alpha(0f)?.setDuration(350)?.start()
-        panelView?.animate()?.alpha(0f)?.setDuration(350)
-            ?.withEndAction { if (!controlsVisible) removePanel() }?.start()
     }
 
     val isShowing: Boolean get() = root != null
@@ -676,13 +674,7 @@ class FloatingLyricsOverlay(
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
-            if (kind == MINUS || kind == PLUS) {
-                val m = w * 0.3f
-                canvas.drawLine(m, h / 2f, w - m, h / 2f, underlay)
-                if (kind == PLUS) canvas.drawLine(w / 2f, m, w / 2f, h - m, underlay)
-                canvas.drawLine(m, h / 2f, w - m, h / 2f, paint)
-                if (kind == PLUS) canvas.drawLine(w / 2f, m, w / 2f, h - m, paint)
-            } else if (kind == CLOSE) {
+            if (kind == CLOSE) {
                 val m = w * 0.3f
                 canvas.drawLine(m, m, w - m, h - m, underlay)
                 canvas.drawLine(w - m, m, m, h - m, underlay)

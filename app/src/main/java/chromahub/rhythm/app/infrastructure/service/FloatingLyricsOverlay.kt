@@ -47,11 +47,7 @@ class FloatingLyricsOverlay(
     private val context: Context,
     private val accessibilityMode: Boolean = false,
     private val onTap: () -> Unit,
-    private val onClose: () -> Unit,
-    private val onSpeedAdjust: (Float) -> Unit = {},
-    private val onSpeedReset: () -> Unit = {},
-    private val onPitchAdjust: (Float) -> Unit = {},
-    private val onPitchReset: () -> Unit = {}
+    private val onClose: () -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -70,16 +66,6 @@ class FloatingLyricsOverlay(
     private var visualizerEnabled: Boolean = false
     private var visualizerConfig: chromahub.rhythm.app.features.visualizer.data.VisualizerConfig =
         chromahub.rhythm.app.features.visualizer.data.VisualizerConfig()
-
-    // Fine speed/pitch controls: a small two-row panel in its own window next to the lyrics window
-    // (above it, or below it when there is no room), shown together with the corner buttons.
-    private var panelView: LinearLayout? = null
-    private var panelParams: WindowManager.LayoutParams? = null
-    private var panelAdded = false
-    private var speedLabelView: TextView? = null
-    private var pitchLabelView: TextView? = null
-    private var speedLabel: String = "Speed 1.00x"
-    private var pitchLabel: String = "Pitch 1.00"
 
     private var prevText: String = ""
     private var currentText: String = ""
@@ -530,7 +516,7 @@ class FloatingLyricsOverlay(
         closeView?.alpha = 1f
         gripView?.animate()?.cancel()
         gripView?.alpha = 1f
-     }
+    }
 
     private fun windowTypeForMode(): Int =
         if (accessibilityMode) {
@@ -551,141 +537,6 @@ class FloatingLyricsOverlay(
         return flags
     }
 
-    /** Two rows: "- Speed 1.05x +" and "- Pitch 1.00 +". Tap = 0.01 step, hold = repeat, tap the label = reset. */
-    private fun buildPanel(): LinearLayout {
-        val panel = LinearLayout(context)
-        panel.orientation = LinearLayout.VERTICAL
-        panel.gravity = Gravity.CENTER_HORIZONTAL
-        panel.setPadding(dp(4), dp(3), dp(4), dp(3))
-        panel.background = GradientDrawable().apply {
-            setColor(0xCC15171C.toInt())
-            cornerRadius = dp(18).toFloat()
-        }
-        panel.addView(makeControlRow(true))
-        panel.addView(makeControlRow(false))
-        return panel
-    }
-
-    private fun makeControlRow(isSpeed: Boolean): LinearLayout {
-        val row = LinearLayout(context)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        val minus = makeStepButton(IconView.MINUS, isSpeed, -0.01f)
-        val plus = makeStepButton(IconView.PLUS, isSpeed, 0.01f)
-        val label = TextView(context)
-        label.text = if (isSpeed) speedLabel else pitchLabel
-        label.setTextColor(Color.WHITE)
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        label.typeface = Typeface.DEFAULT_BOLD
-        label.gravity = Gravity.CENTER
-        label.setOnClickListener {
-            if (isSpeed) onSpeedReset() else onPitchReset()
-            showControls()
-            scheduleControlsFade()
-        }
-        if (isSpeed) speedLabelView = label else pitchLabelView = label
-        row.addView(minus, LinearLayout.LayoutParams(dp(32), dp(32)))
-        row.addView(label, LinearLayout.LayoutParams(dp(86), dp(32)))
-        row.addView(plus, LinearLayout.LayoutParams(dp(32), dp(32)))
-        return row
-    }
-
-    private fun makeStepButton(kind: Int, isSpeed: Boolean, delta: Float): IconView {
-        val button = IconView(context, kind, density)
-        var repeater: Runnable? = null
-        val step = {
-            if (isSpeed) onSpeedAdjust(delta) else onPitchAdjust(delta)
-        }
-        button.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    showControls()
-                    step()
-                    val r = object : Runnable {
-                        override fun run() {
-                            step()
-                            showControls()
-                            mainHandler.postDelayed(this, 70L)
-                        }
-                    }
-                    repeater = r
-                    mainHandler.postDelayed(r, 450L)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    repeater?.let { mainHandler.removeCallbacks(it) }
-                    repeater = null
-                    scheduleControlsFade()
-                    true
-                }
-                else -> true
-            }
-        }
-        return button
-    }
-
-    private fun showPanel() {
-        val panel = panelView ?: return
-        if (root == null) return
-        if (!panelAdded) {
-            val lp = WindowManager.LayoutParams(
-                dp(PANEL_WIDTH_DP),
-                dp(PANEL_HEIGHT_DP),
-                windowTypeForMode(),
-                windowFlagsForMode(),
-                android.graphics.PixelFormat.TRANSLUCENT
-            )
-            lp.gravity = Gravity.TOP or Gravity.START
-            panelParams = lp
-            positionPanel()
-            try {
-                windowManager.addView(panel, lp)
-                panelAdded = true
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not add speed/pitch panel", e)
-                return
-            }
-        }
-        panel.alpha = 1f
-    }
-
-    private fun removePanel() {
-        val panel = panelView ?: return
-        if (!panelAdded) return
-        try {
-            windowManager.removeView(panel)
-        } catch (e: Exception) {
-            Log.w(TAG, "removePanel failed", e)
-        }
-        panelAdded = false
-    }
-
-    /** Above the lyrics window, or below it when there is no room above. */
-    private fun positionPanel() {
-        val main = layoutParams ?: return
-        val lp = panelParams ?: return
-        val metrics = context.resources.displayMetrics
-        val pw = dp(PANEL_WIDTH_DP)
-        val ph = dp(PANEL_HEIGHT_DP)
-        val x = main.x + (main.width - pw) / 2
-        var y = main.y - ph - dp(4)
-        if (y < 0) y = main.y + main.height + dp(4)
-        lp.x = x.coerceIn(0, maxOf(0, metrics.widthPixels - pw))
-        lp.y = y.coerceIn(0, maxOf(0, metrics.heightPixels - ph))
-    }
-
-    private fun updatePanelLayout() {
-        if (!panelAdded) return
-        val panel = panelView ?: return
-        val lp = panelParams ?: return
-        positionPanel()
-        try {
-            windowManager.updateViewLayout(panel, lp)
-        } catch (e: Exception) {
-            Log.w(TAG, "updatePanelLayout failed", e)
-        }
-    }
-
     /** Turns the visualizer behind the lyrics on/off and updates how it looks. */
     fun setVisualizer(enabled: Boolean, config: chromahub.rhythm.app.features.visualizer.data.VisualizerConfig) {
         visualizerEnabled = enabled
@@ -694,18 +545,6 @@ class FloatingLyricsOverlay(
             it.config = config
             it.visibility = if (enabled) View.VISIBLE else View.GONE
         }
-    }
-
-    /** Shows the current playback speed on the panel (e.g. Speed 1.05x). */
-    fun setSpeed(speed: Float) {
-        speedLabel = "Speed " + String.format("%.2f", speed) + "x"
-        speedLabelView?.text = speedLabel
-    }
-
-    /** Shows the current pitch on the panel (e.g. Pitch 1.00). */
-    fun setPitch(pitch: Float) {
-        pitchLabel = "Pitch " + String.format("%.2f", pitch)
-        pitchLabelView?.text = pitchLabel
     }
 
     private fun scheduleControlsFade() {
@@ -860,8 +699,6 @@ class FloatingLyricsOverlay(
         companion object {
             const val CLOSE = 0
             const val GRIP = 1
-            const val MINUS = 2
-            const val PLUS = 3
         }
     }
 
@@ -884,8 +721,6 @@ class FloatingLyricsOverlay(
         const val SIDE_PADDING_DP = 28
         const val GLOW_RADIUS_DP = 10
         const val CONTROLS_FADE_DELAY_MS = 3000L
-        const val PANEL_WIDTH_DP = 158
-        const val PANEL_HEIGHT_DP = 70
         const val SLIDE_DISTANCE_DP = 18
         const val SLIDE_DURATION_MS = 240L
         const val IDLE_BG = 0x00000000

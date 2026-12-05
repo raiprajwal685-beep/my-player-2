@@ -42,7 +42,13 @@ data class VisualizerConfig(
     val gradientAngle: Float = 270f,
     val multiColors: List<Int> = DEFAULT_MULTI_COLORS,
     val backgroundColor: Int = 0xFF000000.toInt(),
-    val backgroundAlpha: Float = 0f
+    val backgroundAlpha: Float = 0f,
+    // Optional bass-reactive image reveal, drawn as clipped strips behind the spectrum.
+    val backgroundImageUri: String? = null,
+    val imageRevealStrips: Int = 16,
+    val imageRevealVertical: Boolean = false,
+    val imageOpacity: Float = 0.82f,
+    val bassRevealSensitivity: Float = 1f
 ) {
     /** Clamps every value into the range the UI and renderer support. */
     fun coerced(): VisualizerConfig = copy(
@@ -61,7 +67,10 @@ data class VisualizerConfig(
         glow = glow.coerceIn(0f, 1f),
         gradientAngle = ((gradientAngle % 360f) + 360f) % 360f,
         multiColors = if (multiColors.size < 2) DEFAULT_MULTI_COLORS else multiColors.take(8),
-        backgroundAlpha = backgroundAlpha.coerceIn(0f, 1f)
+        backgroundAlpha = backgroundAlpha.coerceIn(0f, 1f),
+        imageRevealStrips = imageRevealStrips.coerceIn(4, 64),
+        imageOpacity = imageOpacity.coerceIn(0.05f, 1f),
+        bassRevealSensitivity = bassRevealSensitivity.coerceIn(0.25f, 3f)
     )
 
     fun toJson(): JSONObject = JSONObject()
@@ -90,6 +99,11 @@ data class VisualizerConfig(
         .put("multiColors", JSONArray(multiColors))
         .put("backgroundColor", backgroundColor)
         .put("backgroundAlpha", backgroundAlpha.toDouble())
+        .put("backgroundImageUri", backgroundImageUri)
+        .put("imageRevealStrips", imageRevealStrips)
+        .put("imageRevealVertical", imageRevealVertical)
+        .put("imageOpacity", imageOpacity.toDouble())
+        .put("bassRevealSensitivity", bassRevealSensitivity.toDouble())
 
     companion object {
         val DEFAULT_MULTI_COLORS: List<Int> = listOf(
@@ -133,7 +147,12 @@ data class VisualizerConfig(
                 gradientAngle = o.optDouble("gradientAngle", d.gradientAngle.toDouble()).toFloat(),
                 multiColors = if (colors.size >= 2) colors else d.multiColors,
                 backgroundColor = o.optInt("backgroundColor", d.backgroundColor),
-                backgroundAlpha = o.optDouble("backgroundAlpha", d.backgroundAlpha.toDouble()).toFloat()
+                backgroundAlpha = o.optDouble("backgroundAlpha", d.backgroundAlpha.toDouble()).toFloat(),
+                backgroundImageUri = o.optString("backgroundImageUri").takeIf { it.isNotBlank() && it != "null" },
+                imageRevealStrips = o.optInt("imageRevealStrips", d.imageRevealStrips),
+                imageRevealVertical = o.optBoolean("imageRevealVertical", d.imageRevealVertical),
+                imageOpacity = o.optDouble("imageOpacity", d.imageOpacity.toDouble()).toFloat(),
+                bassRevealSensitivity = o.optDouble("bassRevealSensitivity", d.bassRevealSensitivity.toDouble()).toFloat()
             ).coerced()
         }
 

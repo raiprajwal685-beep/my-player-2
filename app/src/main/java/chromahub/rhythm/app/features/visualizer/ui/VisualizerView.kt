@@ -294,9 +294,9 @@ class VisualizerView @JvmOverloads constructor(
             val start = i.toFloat() / count
             val end = (i + 1).toFloat() / count
             if (config.imageRevealVertical) {
-                imageStripRect.set(0f, start * h, w, end * h)
-            } else {
                 imageStripRect.set(start * w, 0f, end * w, h)
+            } else {
+                imageStripRect.set(0f, start * h, w, end * h)
             }
             imageRevealPath.addRect(imageStripRect, Path.Direction.CW)
         }

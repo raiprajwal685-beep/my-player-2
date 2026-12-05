@@ -79,6 +79,8 @@ class VisualizerView @JvmOverloads constructor(
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val imageDestination = RectF()
+    private val imageRevealPath = Path()
+    private val imageStripRect = RectF()
     private val rect = RectF()
     private val path = Path()
 
@@ -91,7 +93,22 @@ class VisualizerView @JvmOverloads constructor(
             null
         } else {
             try {
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
+                val imageUri = Uri.parse(uri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(imageUri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                var sampleSize = 1
+                while (max(bounds.outWidth, bounds.outHeight) / sampleSize > 1280) {
+                    sampleSize *= 2
+                }
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                context.contentResolver.openInputStream(imageUri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                }
             } catch (_: Exception) {
                 null
             }
@@ -266,24 +283,27 @@ class VisualizerView @JvmOverloads constructor(
      */
     private fun drawBassImage(canvas: Canvas, w: Float, h: Float) {
         val bitmap = backgroundBitmap ?: return
-        val reveal = (bassDisplay * config.imageOpacity).coerceIn(0f, 1f)
+        val reveal = bassDisplay.coerceIn(0f, 1f)
         if (reveal <= 0.005f) return
         val count = config.imageRevealStrips.coerceIn(4, 64)
         val visible = (count * reveal).roundToInt().coerceIn(1, count)
         imagePaint.alpha = (config.imageOpacity * 255f).toInt().coerceIn(0, 255)
         imageDestination.set(0f, 0f, w, h)
+        imageRevealPath.reset()
         for (i in 0 until visible) {
             val start = i.toFloat() / count
             val end = (i + 1).toFloat() / count
-            val save = canvas.save()
             if (config.imageRevealVertical) {
-                canvas.clipRect(0f, start * h, w, end * h)
+                imageStripRect.set(0f, start * h, w, end * h)
             } else {
-                canvas.clipRect(start * w, 0f, end * w, h)
+                imageStripRect.set(start * w, 0f, end * w, h)
             }
-            canvas.drawBitmap(bitmap, null, imageDestination, imagePaint)
-            canvas.restoreToCount(save)
+            imageRevealPath.addRect(imageStripRect, Path.Direction.CW)
         }
+        val save = canvas.save()
+        canvas.clipPath(imageRevealPath)
+        canvas.drawBitmap(bitmap, null, imageDestination, imagePaint)
+        canvas.restoreToCount(save)
     }
 
     private fun drawBackground(canvas: Canvas, w: Float, h: Float) {

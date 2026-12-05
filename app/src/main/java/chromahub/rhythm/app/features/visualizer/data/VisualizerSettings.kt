@@ -25,6 +25,7 @@ private val Context.visualizerDataStore by preferencesDataStore(name = "visualiz
 data class VisualizerState(
     val masterEnabled: Boolean = false,
     val showInPlayer: Boolean = true,
+    val showInHome: Boolean = false,
     val showInOverlay: Boolean = true,
     /** The configuration being shown and edited (what the preview and the displays use). */
     val working: VisualizerConfig = VisualizerConfig(),
@@ -47,6 +48,7 @@ object VisualizerSettings {
 
     private val KEY_MASTER = booleanPreferencesKey("master_enabled")
     private val KEY_IN_PLAYER = booleanPreferencesKey("show_in_player")
+    private val KEY_IN_HOME = booleanPreferencesKey("show_in_home")
     private val KEY_IN_OVERLAY = booleanPreferencesKey("show_in_overlay")
     private val KEY_WORKING = stringPreferencesKey("working_config")
     private val KEY_SELECTED = stringPreferencesKey("selected_profile")
@@ -71,6 +73,7 @@ object VisualizerSettings {
                 val loaded = VisualizerState(
                     masterEnabled = prefs[KEY_MASTER] ?: false,
                     showInPlayer = prefs[KEY_IN_PLAYER] ?: true,
+                    showInHome = prefs[KEY_IN_HOME] ?: false,
                     showInOverlay = prefs[KEY_IN_OVERLAY] ?: true,
                     working = prefs[KEY_WORKING]?.let { parseConfig(it) } ?: VisualizerConfig(),
                     selectedProfileId = prefs[KEY_SELECTED],
@@ -87,6 +90,8 @@ object VisualizerSettings {
     fun setMasterEnabled(enabled: Boolean) = update { it.copy(masterEnabled = enabled) }
 
     fun setShowInPlayer(show: Boolean) = update { it.copy(showInPlayer = show) }
+
+    fun setShowInHome(show: Boolean) = update { it.copy(showInHome = show) }
 
     fun setShowInOverlay(show: Boolean) = update { it.copy(showInOverlay = show) }
 
@@ -169,6 +174,7 @@ object VisualizerSettings {
                 app.visualizerDataStore.edit { prefs ->
                     prefs[KEY_MASTER] = s.masterEnabled
                     prefs[KEY_IN_PLAYER] = s.showInPlayer
+                    prefs[KEY_IN_HOME] = s.showInHome
                     prefs[KEY_IN_OVERLAY] = s.showInOverlay
                     prefs[KEY_WORKING] = s.working.toJson().toString()
                     val selected = s.selectedProfileId

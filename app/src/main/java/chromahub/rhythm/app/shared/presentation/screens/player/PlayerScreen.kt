@@ -242,6 +242,8 @@ fun PlayerScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Draw first so the visualizer stays behind player controls and never blocks their taps.
+        PlayerVisualizerOverlay()
         if (playerThemeId != "MATERIAL") {
         val haptic = LocalHapticFeedback.current
         val useHoursFormat by appSettings.useHoursInTimeFormat.collectAsState()
@@ -923,9 +925,6 @@ fun PlayerScreen(
             modifier = modifier
         )
     }
-
-    // Audio visualizer (only drawn when enabled in Settings > Visualizer)
-    PlayerVisualizerOverlay()
 
     AnimatedVisibility(
         visible = showFullScreenLyrics,

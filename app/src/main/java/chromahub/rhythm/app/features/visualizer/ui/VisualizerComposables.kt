@@ -25,13 +25,28 @@ import chromahub.rhythm.app.features.visualizer.engine.VisualizerHub
  */
 @Composable
 fun PlayerVisualizerOverlay(modifier: Modifier = Modifier) {
+    VisualizerPlacementOverlay(modifier = modifier, showInHomeScreen = false)
+}
+
+/** The same visualizer can optionally sit behind the home screen content. */
+@Composable
+fun HomeVisualizerOverlay(modifier: Modifier = Modifier) {
+    VisualizerPlacementOverlay(modifier = modifier, showInHomeScreen = true)
+}
+
+@Composable
+private fun VisualizerPlacementOverlay(
+    modifier: Modifier,
+    showInHomeScreen: Boolean
+) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         VisualizerSettings.init(context)
         VisualizerHub.init(context)
     }
     val state by VisualizerSettings.state.collectAsState()
-    if (!state.masterEnabled || !state.showInPlayer) return
+    val placementEnabled = if (showInHomeScreen) state.showInHome else state.showInPlayer
+    if (!state.masterEnabled || !placementEnabled) return
     val cfg = state.working
     Box(
         modifier = modifier.fillMaxSize(),

@@ -77,7 +77,8 @@ android {
         
         create("github") {
             dimension = "distribution"
-            applicationId = "chromahub.rhythm.personal"
+            applicationId = "test.m.player"
+            resValue("string", "app_name", "Test Player")
             
             // GitHub releases: Enable all features (same as F-Droid)
             buildConfigField("boolean", "ENABLE_YOUTUBE_MUSIC", "true")
@@ -137,7 +138,7 @@ android {
             // notifications, and service instances from the production install.
             applicationIdSuffix = ".debugtest"
             versionNameSuffix = "-debug-test"
-            resValue("string", "app_name", "Debug Test Player")
+            resValue("string", "app_name", "Test Player")
             //isMinifyEnabled = false
             //isDebuggable = true
             signingConfig = releaseSigning

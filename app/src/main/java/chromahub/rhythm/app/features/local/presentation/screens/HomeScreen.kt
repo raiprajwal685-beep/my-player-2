@@ -8,6 +8,7 @@
 package chromahub.rhythm.app.features.local.presentation.screens
 
 import chromahub.rhythm.app.shared.presentation.components.icons.RhythmIcons
+import chromahub.rhythm.app.features.visualizer.ui.HomeVisualizerOverlay
 import chromahub.rhythm.app.shared.presentation.components.icons.MaterialSymbolIcon
 import chromahub.rhythm.app.shared.presentation.components.icons.Icon
 import chromahub.rhythm.app.ui.LocalMiniPlayerPadding
@@ -593,9 +594,12 @@ fun HomeScreen(
             }
         },
     ) { modifier ->
-        if (isStreamingMode) {
+        Box(modifier = modifier.fillMaxSize()) {
+            // Draw the optional spectrum behind home cards and keep all cards interactive.
+            HomeVisualizerOverlay()
+            if (isStreamingMode) {
             StreamingHomeBody(
-                modifier = modifier
+                modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
                 streamingViewModel = streamingViewModel,
@@ -630,7 +634,7 @@ fun HomeScreen(
             )
         } else {
             ModernScrollableContent(
-                modifier = modifier
+                modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = if (currentSong != null) 0.dp else 0.dp),
                 featuredContent = featuredContent,
@@ -662,6 +666,7 @@ fun HomeScreen(
                     musicViewModel.refreshLibrary(showMediaScanLoader = false)
                 }
             )
+            }
         }
     }
 }

@@ -1417,7 +1417,30 @@ class AppSettings private constructor(context: Context) {
     val showKeyboardOnSearchOpen: StateFlow<Boolean> = _showKeyboardOnSearchOpen.asStateFlow()
     
     // Playlists
-    private val _playlists = MutableStateFlow<String?>(prefs.getString(KEY_PLAYLISTS, null))
+    // One-time cleanup: remove generated smart playlists (IDs 2-6) from persisted data.
+    // Keep ID 1 ("Liked") because it backs the user's favorites feature.
+    private val _playlists = MutableStateFlow<String?>(
+        run {
+            val saved = prefs.getString(KEY_PLAYLISTS, null)
+            if (prefs.getBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, false)) {
+                saved
+            } else {
+                val cleaned = saved?.let { json ->
+                    runCatching {
+                        val type = object : TypeToken<List<Playlist>>() {}.type
+                        val existing: List<Playlist> = GsonUtils.gson.fromJson(json, type) ?: emptyList()
+                        GsonUtils.gson.toJson(existing.filterNot { it.id in setOf("2", "3", "4", "5", "6") })
+                    }.getOrDefault(json)
+                }
+                prefs.edit {
+                    if (cleaned != null) putString(KEY_PLAYLISTS, cleaned)
+                    putBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, false)
+                    putBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, true)
+                }
+                cleaned
+            }
+        }
+    )
     val playlists: StateFlow<String?> = _playlists.asStateFlow()
 
     private val _favoriteSongs = MutableStateFlow<String?>(prefs.getString(KEY_FAVORITE_SONGS, null))
@@ -1457,18 +1480,7 @@ class AppSettings private constructor(context: Context) {
     private val _lrcRenameBehavior = MutableStateFlow(prefs.getString(KEY_LRC_RENAME_BEHAVIOR, "ask") ?: "ask")
     val lrcRenameBehavior: StateFlow<String> = _lrcRenameBehavior.asStateFlow()
     
-    private val _defaultPlaylistsEnabled = MutableStateFlow(
-        if (!prefs.getBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, false)) {
-            // Hide automatically generated playlists for this update without deleting user data.
-            prefs.edit {
-                putBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, false)
-                putBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, true)
-            }
-            false
-        } else {
-            prefs.getBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, false)
-        }
-    )
+    private val _defaultPlaylistsEnabled = MutableStateFlow(false)
     val defaultPlaylistsEnabled: StateFlow<Boolean> = _defaultPlaylistsEnabled.asStateFlow()
 
     private val _showLikedInPlaylists = MutableStateFlow(prefs.getBoolean(KEY_SHOW_LIKED_IN_PLAYLISTS, false))
@@ -3513,8 +3525,9 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
     }
     
     fun setDefaultPlaylistsEnabled(enabled: Boolean) {
-        prefs.edit { putBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, enabled) }
-        _defaultPlaylistsEnabled.value = enabled
+        // Generated smart playlists are intentionally removed from this build.
+        prefs.edit { putBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, false) }
+        _defaultPlaylistsEnabled.value = false
     }
 
     fun setShowLikedInPlaylists(enabled: Boolean) {

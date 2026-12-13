@@ -137,6 +137,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_REPLAY_GAIN_PREAMP_UNTAGGED = "replay_gain_preamp_untagged"
         private const val KEY_SKIP_SILENCE = "skip_silence_enabled"
         private const val KEY_AUDIO_ROUTING_MODE = "audio_routing_mode" // "default", "app", "system"
+        private const val KEY_DUAL_AUDIO_OUTPUT_ENABLED = "dual_audio_output_enabled"
         private const val KEY_RESUME_ON_DEVICE_RECONNECT = "resume_on_device_reconnect"
         private const val KEY_AUDIO_OFFLOAD_ENABLED = "audio_offload_enabled"
 
@@ -745,6 +746,9 @@ class AppSettings private constructor(context: Context) {
     
     private val _audioRoutingMode = MutableStateFlow(prefs.getString(KEY_AUDIO_ROUTING_MODE, "default") ?: "default")
     val audioRoutingMode: StateFlow<String> = _audioRoutingMode.asStateFlow()
+
+    private val _dualAudioOutputEnabled = MutableStateFlow(prefs.getBoolean(KEY_DUAL_AUDIO_OUTPUT_ENABLED, false))
+    val dualAudioOutputEnabled: StateFlow<Boolean> = _dualAudioOutputEnabled.asStateFlow()
 
     private val _audioEngineSoftwareEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUDIO_ENGINE_SOFTWARE_ENABLED, true))
     val audioEngineSoftwareEnabled: StateFlow<Boolean> = _audioEngineSoftwareEnabled.asStateFlow()
@@ -2401,6 +2405,11 @@ private val _autoCheckForUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CH
         prefs.edit { putString(KEY_AUDIO_ROUTING_MODE, mode) }
         _audioRoutingMode.value = mode
         Log.d("AppSettings", "Audio routing mode set to: $mode")
+    }
+
+    fun setDualAudioOutputEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_DUAL_AUDIO_OUTPUT_ENABLED, enabled) }
+        _dualAudioOutputEnabled.value = enabled
     }
 
     fun setAudioEngineSoftwareEnabled(enabled: Boolean) {

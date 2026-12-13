@@ -236,6 +236,13 @@ fun LabsSettingsScreen(
                             onClick = { showAudioRoutingDialog = true }
                         ),
                         SettingItem(
+                            MaterialSymbolIcon("headphones"),
+                            "Dual audio output (experimental)",
+                            "Mirror playback to wired earphones and Bluetooth when both are connected. Support varies by device; bit-perfect routing disables this feature.",
+                            toggleState = appSettings.dualAudioOutputEnabled.collectAsState().value,
+                            onToggleChange = { appSettings.setDualAudioOutputEnabled(it) }
+                        ),
+                        SettingItem(
                             MaterialSymbolIcon("running_with_errors"),
                             context.getString(R.string.exp_track_error_checker),
                             context.getString(R.string.exp_track_error_checker_desc),

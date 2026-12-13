@@ -373,6 +373,11 @@ class RhythmPlayerEngine(
         mirror.shuffleModeEnabled = master.shuffleModeEnabled
         if (mirror.playbackParameters != master.playbackParameters) mirror.playbackParameters = master.playbackParameters
         mirror.volume = master.volume
+        if (mirror.playbackState == Player.STATE_IDLE && master.playbackState != Player.STATE_IDLE) {
+            mirror.prepare()
+        } else if (mirror.playbackState != Player.STATE_IDLE && master.playbackState == Player.STATE_IDLE) {
+            mirror.stop()
+        }
         if (mirror.playbackState == Player.STATE_READY || mirror.playbackState == Player.STATE_BUFFERING) {
             val drift = master.currentPosition - mirror.currentPosition
             if (kotlin.math.abs(drift) > 180L && master.currentPosition >= 0L) mirror.seekTo(master.currentPosition)
@@ -728,6 +733,7 @@ class RhythmPlayerEngine(
         if (::playerB.isInitialized) {
             playerB.pauseAtEndOfMediaItems = !enabled
         }
+        mirrorPlayer?.pauseAtEndOfMediaItems = !enabled
         Log.d(TAG, "Gapless playback ${if (enabled) "enabled" else "disabled"}")
     }
 
@@ -738,6 +744,7 @@ class RhythmPlayerEngine(
         if (::playerB.isInitialized) {
             playerB.skipSilenceEnabled = enabled
         }
+        mirrorPlayer?.skipSilenceEnabled = enabled
         Log.d(TAG, "Skip silence ${if (enabled) "enabled" else "disabled"}")
     }
 
@@ -1163,6 +1170,9 @@ class RhythmPlayerEngine(
         if (playerB.playbackParameters != params) {
             playerB.playbackParameters = params
             Log.d(TAG, "Applied playback parameters on playerB: speed=$speed, pitch=$pitch")
+        }
+        mirrorPlayer?.let { mirror ->
+            if (mirror.playbackParameters != params) mirror.playbackParameters = params
         }
     }
 

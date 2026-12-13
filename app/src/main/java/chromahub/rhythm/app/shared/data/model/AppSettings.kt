@@ -268,6 +268,7 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_FAVORITE_SONGS = "favorite_songs"
         private const val KEY_DEFAULT_PLAYLISTS_ENABLED = "default_playlists_enabled"
         private const val KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION = "default_playlists_removed_migration_v1"
+        private const val KEY_DEFAULT_SMART_PLAYLISTS_PURGED_MIGRATION = "default_smart_playlists_purged_migration_v2"
         private const val KEY_SHOW_LIKED_IN_PLAYLISTS = "show_liked_in_playlists"
         private const val KEY_SMART_PLAYLIST_RECENTLY_ADDED = "smart_playlist_recently_added"
         private const val KEY_SMART_PLAYLIST_MOST_PLAYED = "smart_playlist_most_played"
@@ -1422,7 +1423,7 @@ class AppSettings private constructor(context: Context) {
     private val _playlists = MutableStateFlow<String?>(
         run {
             val saved = prefs.getString(KEY_PLAYLISTS, null)
-            if (prefs.getBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, false)) {
+            if (prefs.getBoolean(KEY_DEFAULT_SMART_PLAYLISTS_PURGED_MIGRATION, false)) {
                 saved
             } else {
                 val cleaned = saved?.let { json ->
@@ -1436,6 +1437,7 @@ class AppSettings private constructor(context: Context) {
                     if (cleaned != null) putString(KEY_PLAYLISTS, cleaned)
                     putBoolean(KEY_DEFAULT_PLAYLISTS_ENABLED, false)
                     putBoolean(KEY_DEFAULT_PLAYLISTS_REMOVED_MIGRATION, true)
+                    putBoolean(KEY_DEFAULT_SMART_PLAYLISTS_PURGED_MIGRATION, true)
                 }
                 cleaned
             }

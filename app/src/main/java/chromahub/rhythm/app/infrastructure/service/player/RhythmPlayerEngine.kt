@@ -96,6 +96,9 @@ class RhythmPlayerEngine(
 
     private lateinit var playerA: ExoPlayer
     private lateinit var playerB: ExoPlayer
+    // Separate mirror pipeline; A/B remain reserved for crossfade.
+    private var mirrorPlayer: ExoPlayer? = null
+    private var mirrorSyncJob: Job? = null
     
     // Player-specific child audio processors to avoid shared-state concurrency bugs in crossfades
     private var playerABassBoost: RhythmBassBoostProcessor? = null
@@ -287,6 +290,94 @@ class RhythmPlayerEngine(
         }
     }
 
+    /** Requests a second, synchronized output. Android/OEM audio policy may reject concurrent routes. */
+    fun setDualOutputDevices(primary: AudioDeviceInfo?, secondary: AudioDeviceInfo?) {
+        setPreferredAudioDevice(primary)
+        setMirrorAudioDevice(secondary)
+    }
+
+    fun setMirrorAudioDevice(device: AudioDeviceInfo?) {
+        if (device == null) {
+            mirrorSyncJob?.cancel()
+            mirrorSyncJob = null
+            mirrorPlayer?.runCatching {
+                playWhenReady = false
+                stop()
+                clearMediaItems()
+                release()
+            }
+            mirrorPlayer = null
+            Log.i(TAG, "Dual-output mirror disabled")
+            return
+        }
+        if (!::playerA.isInitialized || isReleased) {
+            Log.w(TAG, "Cannot enable mirror before engine initialization")
+            return
+        }
+        val mirror = mirrorPlayer ?: buildPlayer(handleAudioFocus = false).also { mirrorPlayer = it }
+        try {
+            mirror.setPreferredAudioDevice(device)
+            syncMirrorFromMaster(forceQueueSync = true)
+            if (mirrorSyncJob?.isActive != true) {
+                mirrorSyncJob = scope.launch {
+                    while (isActive && mirrorPlayer === mirror) {
+                        try { syncMirrorFromMaster() }
+                        catch (e: Exception) { Log.w(TAG, "Mirror synchronization failed; retrying", e) }
+                        delay(200)
+                    }
+                }
+            }
+            Log.i(TAG, "Dual-output mirror requested on device id=${device.id}, type=${device.type}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to configure mirror output", e)
+            setMirrorAudioDevice(null)
+        }
+    }
+
+    private fun syncMirrorFromMaster(forceQueueSync: Boolean = false) {
+        val mirror = mirrorPlayer ?: return
+        val master = playerA
+        if (master.mediaItemCount == 0) {
+            if (mirror.mediaItemCount > 0) {
+                mirror.playWhenReady = false
+                mirror.stop()
+                mirror.clearMediaItems()
+            }
+            return
+        }
+        val count = master.mediaItemCount
+        val index = master.currentMediaItemIndex.takeIf { it in 0 until count } ?: 0
+        val queueMatches = !forceQueueSync && mirror.mediaItemCount == count &&
+            (0 until count).all { i ->
+                val source = master.getMediaItemAt(i)
+                val target = mirror.getMediaItemAt(i)
+                source.mediaId == target.mediaId && source.localConfiguration?.uri == target.localConfiguration?.uri
+            }
+        val currentMatches = mirror.currentMediaItemIndex == index &&
+            mirror.currentMediaItem?.mediaId == master.getMediaItemAt(index).mediaId
+        if (!queueMatches || !currentMatches) {
+            val queue = (0 until count).map { master.getMediaItemAt(it) }
+            mirror.setMediaItems(queue, index, master.currentPosition.coerceAtLeast(0L))
+            mirror.repeatMode = master.repeatMode
+            mirror.shuffleModeEnabled = master.shuffleModeEnabled
+            mirror.playbackParameters = master.playbackParameters
+            mirror.volume = master.volume
+            mirror.playWhenReady = master.playWhenReady
+            mirror.prepare()
+            Log.d(TAG, "Mirror queue synchronized: ${queue.size} items, index=$index")
+            return
+        }
+        mirror.repeatMode = master.repeatMode
+        mirror.shuffleModeEnabled = master.shuffleModeEnabled
+        if (mirror.playbackParameters != master.playbackParameters) mirror.playbackParameters = master.playbackParameters
+        mirror.volume = master.volume
+        if (mirror.playbackState == Player.STATE_READY || mirror.playbackState == Player.STATE_BUFFERING) {
+            val drift = master.currentPosition - mirror.currentPosition
+            if (kotlin.math.abs(drift) > 180L && master.currentPosition >= 0L) mirror.seekTo(master.currentPosition)
+        }
+        if (mirror.playWhenReady != master.playWhenReady) mirror.playWhenReady = master.playWhenReady
+    }
+
     private var isReleased = false
 
     fun initialize() {
@@ -303,6 +394,10 @@ class RhythmPlayerEngine(
         if (::playerB.isInitialized) {
             try { playerB.release() } catch (_: Exception) {}
         }
+        mirrorSyncJob?.cancel()
+        mirrorSyncJob = null
+        mirrorPlayer?.release()
+        mirrorPlayer = null
 
         // Instantiate child processors for Player A
         val aBass = bassBoostProcessor?.let { RhythmBassBoostProcessor().apply { setParent(it) } }
@@ -1092,6 +1187,9 @@ class RhythmPlayerEngine(
         // (e.g. appSettings.bassBoostEnabled) don't keep this engine and its
         // service context alive after the service is destroyed.
         scope.cancel()
+        mirrorSyncJob = null
+        mirrorPlayer?.release()
+        mirrorPlayer = null
         abandonAudioFocus()
         if (::playerA.isInitialized) {
             playerA.removeAnalyticsListener(analyticsListenerA)

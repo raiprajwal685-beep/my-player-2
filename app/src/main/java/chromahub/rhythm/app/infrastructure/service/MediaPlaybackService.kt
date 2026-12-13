@@ -1384,7 +1384,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         }
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val wired = outputs.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE
         }
         val bluetooth = outputs.firstOrNull {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||

@@ -1092,9 +1092,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 audioManager?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
                     override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
                         updatePlaybackQuality()
+                        updateDualOutputRouting()
                     }
                     override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
                         updatePlaybackQuality()
+                        updateDualOutputRouting()
                     }
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
             }
@@ -1366,6 +1368,39 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         Log.d(TAG, "Updated foreground notification: $title - $content")
     }
     
+    /**
+     * Experimental mirrored playback: crossfade players use wired output while a third
+     * ExoPlayer mirrors the queue to Bluetooth. OEM audio policy can reject concurrent routing.
+     */
+    private fun updateDualOutputRouting() {
+        if (!::rhythmPlayerEngine.isInitialized) return
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val routingMode = appSettings.audioRoutingMode.value
+        if (!appSettings.dualAudioOutputEnabled.value || routingMode == "app") {
+            rhythmPlayerEngine.setMirrorAudioDevice(null)
+            if (routingMode != "app") rhythmPlayerEngine.setPreferredAudioDevice(null)
+            else applyUsbExclusiveRoutingPreference()
+            return
+        }
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val wired = outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+        }
+        val bluetooth = outputs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+        }
+        if (wired != null && bluetooth != null) {
+            rhythmPlayerEngine.setDualOutputDevices(wired, bluetooth)
+            Log.i(TAG, "Dual output requested: wired id=${wired.id}, Bluetooth id=${bluetooth.id}")
+        } else {
+            rhythmPlayerEngine.setMirrorAudioDevice(null)
+            rhythmPlayerEngine.setPreferredAudioDevice(null)
+            Log.d(TAG, "Dual output waiting for both outputs (wired=${wired != null}, Bluetooth=${bluetooth != null})")
+        }
+    }
+
     private fun initializePlayer() {
         // Initialize RhythmPlayerEngine for crossfade support
         val audioRoutingMode = appSettings.audioRoutingMode.value
@@ -1378,11 +1413,17 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
         )
         rhythmPlayerEngine.initialize()
         serviceScope.launch {
+            appSettings.dualAudioOutputEnabled.collect {
+                updateDualOutputRouting()
+            }
+        }
+        serviceScope.launch {
             rhythmPlayerEngine.currentEngineFormat.collect {
                 updatePlaybackQuality()
             }
         }
         applyUsbExclusiveRoutingPreference()
+        updateDualOutputRouting()
         
         // The master player is exposed to MediaSession and used everywhere
         player = wrapPlayer(rhythmPlayerEngine.masterPlayer)

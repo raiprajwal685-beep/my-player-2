@@ -238,7 +238,7 @@ fun LabsSettingsScreen(
                         SettingItem(
                             MaterialSymbolIcon("headphones"),
                             "Dual audio output (experimental)",
-                            "Mirror playback to wired earphones and Bluetooth when both are connected. Support varies by device; bit-perfect routing disables this feature.",
+                            "Mirror playback to wired earphones and Bluetooth when both are connected. Support varies by device; crossfade transitions may briefly differ, and bit-perfect routing disables this feature.",
                             toggleState = appSettings.dualAudioOutputEnabled.collectAsState().value,
                             onToggleChange = { appSettings.setDualAudioOutputEnabled(it) }
                         ),

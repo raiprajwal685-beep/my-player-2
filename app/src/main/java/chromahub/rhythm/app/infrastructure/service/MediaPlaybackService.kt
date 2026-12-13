@@ -3164,18 +3164,19 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
-            val serviceController = this@MediaPlaybackService.controller
-            if (serviceController == null && customCommand.customAction != CYCLE_NOTIFICATION_PLAYLIST) {
-                Log.w(TAG, "Controller not ready for custom command: ${customCommand.customAction}")
-                return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
+            if (customCommand.customAction == CYCLE_NOTIFICATION_PLAYLIST) {
+                cycleNotificationPlaylist()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
-            
+
+            val serviceController = this@MediaPlaybackService.controller
+                ?: run {
+                    Log.w(TAG, "Controller not ready for custom command: ${customCommand.customAction}")
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
+                }
+
             return Futures.immediateFuture(
                 when (customCommand.customAction) {
-                    CYCLE_NOTIFICATION_PLAYLIST -> {
-                        cycleNotificationPlaylist()
-                        SessionResult(SessionResult.RESULT_SUCCESS)
-                    }
                     "UPDATE_LYRICS_DATA" -> {
                         val texts = args.getStringArrayList("lyric_texts")
                         val translations = args.getStringArrayList("lyric_translations")

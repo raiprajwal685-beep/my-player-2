@@ -300,11 +300,13 @@ class RhythmPlayerEngine(
         if (device == null) {
             mirrorSyncJob?.cancel()
             mirrorSyncJob = null
-            mirrorPlayer?.runCatching {
-                playWhenReady = false
-                stop()
-                clearMediaItems()
-                release()
+            mirrorPlayer?.let { mirror ->
+                runCatching {
+                    mirror.playWhenReady = false
+                    mirror.stop()
+                    mirror.clearMediaItems()
+                    mirror.release()
+                }
             }
             mirrorPlayer = null
             Log.i(TAG, "Dual-output mirror disabled")

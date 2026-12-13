@@ -994,6 +994,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val FAVORITE_OFF = "favorite_off"
         const val CYCLE_SPEED = "cycle_speed"
         const val CYCLE_PLAYBACK_MODE = "cycle_playback_mode"
+        const val CYCLE_NOTIFICATION_PLAYLIST = "cycle_notification_playlist"
 
         private const val METADATA_EXTRA_ORIGINAL_TITLE = "chromahub.rhythm.app.extra.original_title"
         private const val METADATA_EXTRA_ORIGINAL_ARTIST = "chromahub.rhythm.app.extra.original_artist"
@@ -2023,6 +2024,80 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             .build()
     }
 
+    private fun currentNotificationPlaylistName(): String {
+        val selectedId = getSharedPreferences("notification_playlist", Context.MODE_PRIVATE)
+            .getString("selected_playlist_id", null)
+        if (selectedId.isNullOrBlank()) return "Choose playlist"
+        val json = appSettings.playlists.value ?: return "Choose playlist"
+        return runCatching {
+            val type = object : TypeToken<List<Playlist>>() {}.type
+            val playlists: List<Playlist> = GsonUtils.gson.fromJson(json, type) ?: emptyList()
+            playlists.firstOrNull { it.id == selectedId }?.name ?: "Choose playlist"
+        }.getOrDefault("Choose playlist")
+    }
+
+    private fun buildNotificationPlaylistButton(): CommandButton {
+        return CommandButton.Builder(CommandButton.ICON_PLAYLIST_ADD)
+            .setDisplayName("Playlist: " + currentNotificationPlaylistName() + " (next)")
+            .setSessionCommand(SessionCommand(CYCLE_NOTIFICATION_PLAYLIST, Bundle.EMPTY))
+            .build()
+    }
+
+    private fun updateNotificationPlaylistButton() {
+        val session = mediaSession ?: return
+        val notificationController = session.mediaNotificationControllerInfo ?: return
+        session.setMediaButtonPreferences(notificationController, listOf(buildNotificationPlaylistButton()))
+    }
+
+    private fun cycleNotificationPlaylist(): Boolean {
+        if (!::player.isInitialized || !::appSettings.isInitialized) return false
+        val json = appSettings.playlists.value ?: return false
+        val playlists = runCatching {
+            val type = object : TypeToken<List<Playlist>>() {}.type
+            val parsed: List<Playlist> = GsonUtils.gson.fromJson(json, type) ?: emptyList()
+            parsed.filter { !it.isDefault && it.songs.isNotEmpty() }
+        }.getOrElse {
+            Log.e(TAG, "Unable to read playlists for notification cycling", it)
+            emptyList()
+        }
+        if (playlists.isEmpty()) {
+            Log.w(TAG, "No user-created playlists are available for notification cycling")
+            return false
+        }
+        val preferences = getSharedPreferences("notification_playlist", Context.MODE_PRIVATE)
+        val selectedId = preferences.getString("selected_playlist_id", null)
+        val currentSongId = player.currentMediaItem?.mediaId
+        val currentIndex = playlists.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 }
+            ?: playlists.indexOfFirst { playlist -> playlist.songs.any { it.id == currentSongId } }
+        val nextPlaylist = playlists[(currentIndex + 1) % playlists.size]
+        val mediaItems = nextPlaylist.songs.map { song ->
+            val extras = Bundle().apply {
+                putString(METADATA_EXTRA_ORIGINAL_TITLE, song.title)
+                putString(METADATA_EXTRA_ORIGINAL_ARTIST, song.artist)
+                putString(METADATA_EXTRA_ORIGINAL_ALBUM, song.album)
+            }
+            val metadata = MediaMetadata.Builder()
+                .setTitle(song.title)
+                .setArtist(song.artist)
+                .setAlbumTitle(song.album)
+                .setArtworkUri(song.artworkUri)
+                .setExtras(extras)
+                .build()
+            MediaItem.Builder()
+                .setMediaId(song.id)
+                .setUri(song.uri)
+                .setMediaMetadata(metadata)
+                .build()
+        }
+        if (mediaItems.isEmpty()) return false
+        player.setMediaItems(mediaItems, true)
+        player.prepare()
+        player.play()
+        preferences.edit().putString("selected_playlist_id", nextPlaylist.id).apply()
+        updateNotificationPlaylistButton()
+        Log.i(TAG, "Notification switched playback to playlist: " + nextPlaylist.name)
+        return true
+    }
     private fun createMediaSession(): MediaLibrarySession {
         // PendingIntent that launches MainActivity when user taps media controls
         val sessionIntent = Intent(this, MainActivity::class.java).apply {
@@ -3044,6 +3119,10 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             // Bluetooth buttons, automotive clients, and companion controllers retain
             // their own transport controls.
             val isNotificationController = session.isMediaNotificationController(controller)
+            if (isNotificationController) {
+                availableCommands.add(SessionCommand(CYCLE_NOTIFICATION_PLAYLIST, Bundle.EMPTY))
+                session.setMediaButtonPreferences(controller, listOf(buildNotificationPlaylistButton()))
+            }
             if (!isNotificationController &&
                 (session.isAutoCompanionController(controller) ||
                  session.isAutomotiveController(controller))
@@ -3086,13 +3165,17 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             args: Bundle
         ): ListenableFuture<SessionResult> {
             val serviceController = this@MediaPlaybackService.controller
-            if (serviceController == null) {
+            if (serviceController == null && customCommand.customAction != CYCLE_NOTIFICATION_PLAYLIST) {
                 Log.w(TAG, "Controller not ready for custom command: ${customCommand.customAction}")
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
             }
             
             return Futures.immediateFuture(
                 when (customCommand.customAction) {
+                    CYCLE_NOTIFICATION_PLAYLIST -> {
+                        cycleNotificationPlaylist()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
                     "UPDATE_LYRICS_DATA" -> {
                         val texts = args.getStringArrayList("lyric_texts")
                         val translations = args.getStringArrayList("lyric_translations")

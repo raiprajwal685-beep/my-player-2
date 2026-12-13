@@ -2777,41 +2777,58 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
 
     private fun skipWithCrossfade(toNext: Boolean): Boolean {
         val playerToUse = rhythmPlayerEngine.masterPlayer
-        if (!playerToUse.isPlaying) {
-            return false
-        }
-
-        if (!toNext && playerToUse.currentPosition > 5000) {
-            Log.d(TAG, "Previous skip past 5s, restarting track")
-            return false
-        }
-
-        val repeatMode = playerToUse.repeatMode
         val currentWindowIndex = playerToUse.currentMediaItemIndex
         val timeline = playerToUse.currentTimeline
         if (timeline.isEmpty || currentWindowIndex == C.INDEX_UNSET) {
             return false
         }
 
-        val nextIndex = if (toNext) {
+        // Previous behaves like a music player: restart the current track when it
+        // has played for more than five seconds; otherwise move to the prior item.
+        if (!toNext && playerToUse.currentPosition > 5000L) {
+            Log.d(TAG, "Previous skip past 5s, restarting track")
+            playerToUse.seekTo(currentWindowIndex, 0L)
+            return true
+        }
+
+        // Repeat One applies to automatic end-of-track playback, not manual
+        // navigation. Treat it as Repeat All only while calculating a manual skip.
+        val navigationRepeatMode = if (playerToUse.repeatMode == Player.REPEAT_MODE_ONE) {
+            Player.REPEAT_MODE_ALL
+        } else {
+            playerToUse.repeatMode
+        }
+        val targetIndex = if (toNext) {
             timeline.getNextWindowIndex(
                 currentWindowIndex,
-                repeatMode,
+                navigationRepeatMode,
                 playerToUse.shuffleModeEnabled
             )
         } else {
             timeline.getPreviousWindowIndex(
                 currentWindowIndex,
-                repeatMode,
+                navigationRepeatMode,
                 playerToUse.shuffleModeEnabled
             )
         }
 
-        if (nextIndex == C.INDEX_UNSET) {
+        if (targetIndex == C.INDEX_UNSET) {
             return false
         }
+        if (targetIndex == currentWindowIndex) {
+            playerToUse.seekTo(currentWindowIndex, 0L)
+            return true
+        }
 
-        return skipWithCrossfadeToIndex(nextIndex, isSkipPrevious = !toNext)
+        // Use the crossfade path when it is available; otherwise perform a normal
+        // indexed seek so Repeat One cannot trap manual Next/Previous on one track.
+        if (playerToUse.isPlaying &&
+            skipWithCrossfadeToIndex(targetIndex, isSkipPrevious = !toNext)
+        ) {
+            return true
+        }
+        playerToUse.seekTo(targetIndex, 0L)
+        return true
     }
 
     /**
@@ -3023,21 +3040,41 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             Log.d(TAG, "onConnect: ${controller.packageName}")
             val availableCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
-            if (session.isMediaNotificationController(controller) ||
-                session.isAutoCompanionController(controller) ||
-                session.isAutomotiveController(controller)
+            // Keep the Android media notification informational only. The app UI,
+            // Bluetooth buttons, automotive clients, and companion controllers retain
+            // their own transport controls.
+            val isNotificationController = session.isMediaNotificationController(controller)
+            if (!isNotificationController &&
+                (session.isAutoCompanionController(controller) ||
+                 session.isAutomotiveController(controller))
             ) {
                 for (commandButton in customCommands) {
                     commandButton.sessionCommand?.let { availableCommands.add(it) }
                 }
             }
-            availableCommands.add(SessionCommand("UPDATE_ACTIVE_LYRIC", Bundle.EMPTY))
-            availableCommands.add(SessionCommand(CYCLE_SPEED, Bundle.EMPTY))
-            availableCommands.add(SessionCommand(CYCLE_PLAYBACK_MODE, Bundle.EMPTY))
-            availableCommands.add(SessionCommand("UPDATE_LYRICS_DATA", Bundle.EMPTY))
+            if (!isNotificationController) {
+                availableCommands.add(SessionCommand("UPDATE_ACTIVE_LYRIC", Bundle.EMPTY))
+                availableCommands.add(SessionCommand(CYCLE_SPEED, Bundle.EMPTY))
+                availableCommands.add(SessionCommand(CYCLE_PLAYBACK_MODE, Bundle.EMPTY))
+                availableCommands.add(SessionCommand("UPDATE_LYRICS_DATA", Bundle.EMPTY))
+            }
+
+            val playerCommands = if (isNotificationController) {
+                Player.Commands.Builder()
+                    .addAll(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    .remove(Player.COMMAND_PLAY_PAUSE)
+                    .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .remove(Player.COMMAND_SEEK_TO_NEXT)
+                    .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .build()
+            } else {
+                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+            }
             return MediaSession.ConnectionResult.accept(
                 availableCommands.build(),
-                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                playerCommands
             )
         }
 

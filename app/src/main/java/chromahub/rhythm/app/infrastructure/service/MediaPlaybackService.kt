@@ -1421,6 +1421,11 @@ notificationManager.createNotificationChannel(sleepTimerChannel)
             }
         }
         serviceScope.launch {
+            appSettings.audioRoutingMode.collect {
+                updateDualOutputRouting()
+            }
+        }
+        serviceScope.launch {
             rhythmPlayerEngine.currentEngineFormat.collect {
                 updatePlaybackQuality()
             }

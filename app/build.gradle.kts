@@ -32,8 +32,8 @@ android {
         
         val overrideVersionCode = project.findProperty("versionCodeOverride")?.toString()?.toIntOrNull()
         val overrideVersionName = project.findProperty("versionNameOverride")?.toString()
-        versionCode = overrideVersionCode ?: 555001308
-        versionName = overrideVersionName ?: "5.5.500.1307 Beta"
+        versionCode = overrideVersionCode ?: 555001309
+        versionName = overrideVersionName ?: "5.5.500.1308 Beta"
 
         val overrideReleaseDate = project.findProperty("releaseDateOverride")?.toString()
         buildConfigField("String", "RELEASE_DATE", "\"${overrideReleaseDate ?: "2026-10-17"}\"")
@@ -133,14 +133,18 @@ android {
             }
         }
         debug {
-            // Install as a separate app beside the regular Rhythm/My Player build.
-            // A distinct application ID also isolates app data, media sessions,
-            // notifications, and service instances from the production install.
+            // Keep the side-by-side test package, but make it representative of
+            // production performance rather than shipping an unoptimized debug build.
             applicationIdSuffix = ".debugtest"
             versionNameSuffix = "-debug-test"
             resValue("string", "app_name", "Test Player")
-            //isMinifyEnabled = false
-            //isDebuggable = true
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = releaseSigning
         }
         // Required by the macrobenchmark module for baseline profile generation.
